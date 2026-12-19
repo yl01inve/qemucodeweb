@@ -7,6 +7,97 @@
 
 ---
 
+## 實機操作步驟（含截圖）
+
+以下步驟全部在**真實瀏覽器**中操作，截圖取自實際執行結果。線上 Demo：
+**<https://yl01inve.github.io/vs86oc/demo/>**。所有指令都在 guest 的 root shell 輸入。
+
+> **網路說明**：步驟 1–6（開機、進入 shell、`opencode --version`、`opencode --help`）
+> **不需要任何 relay**；步驟 7（guest 上網）與步驟 8（真正呼叫模型）需要一個
+> `wss://` relay（本頁示範自架的 `c2w-net`，https 頁面必須用 `wss://`）以及一個
+> OpenAI-compatible mock。靜態頁面本身無法直接開 raw TCP，詳見第 3 節。
+
+### 1. 開啟頁面（尚未開機）
+![開啟頁面](./docs/screenshots/01-open.png)
+
+打開 Demo 網址後會看到控制列（Network / Relay / API key / Base URL / Model）與黑色
+終端機，底部狀態列顯示 `idle`。按 **Boot** 開始。
+
+### 2. 下載映像（313 MiB，分成 6 塊）
+![下載映像](./docs/screenshots/02-download-progress.png)
+
+頁面依 `images/rootfs.parts.json` 下載 `rootfs.img.part00…05`，底部顯示
+「downloading disk X / 313 MiB」。首次約 313 MiB，之後靠瀏覽器 HTTP 快取。
+
+### 3. 開機（SeaBIOS + Linux kernel）
+![開機記錄](./docs/screenshots/03-boot.png)
+
+下載完成後 QEMU 啟動，終端機開始滾動 SeaBIOS 與
+`Linux version 6.12.43-0-virt` 的開機記錄；`EXT4-fs (vda)` 代表磁碟掛載成功。
+
+### 4. 進入 Guest root shell
+![Guest Shell](./docs/screenshots/04-shell.png)
+
+開完機會看到 banner 與 `/ #` 提示字元：
+```
+ qemu-wasm guest ready (minimal rootfs)
+ Try:  opencode --version
+```
+這是 root shell，**不需要帳號密碼**。
+
+### 5. `opencode --version`
+![opencode version](./docs/screenshots/05-opencode-version.png)
+
+在 guest 輸入：
+```sh
+export HOME=/root
+opencode --version
+```
+應輸出 `opencode v2.6.4`。這證明 opencode 的 x86-64 Bun runtime 真的能在
+SSE4.2 + POPCNT 的 wasm CPU 上執行（**此步不需要 relay**）。
+
+### 6. `opencode --help`
+![opencode help](./docs/screenshots/06-opencode-help.png)
+
+輸入 `opencode --help`，會列出 CLI 說明與子命令（`run`、`auth`、`serve`…）。
+能印出說明即代表 CLI 完整可用（**此步不需要 relay**）。
+
+### 7. Guest 網路（relay + mock）
+![Guest 網路](./docs/screenshots/07-network.png)
+
+先在 host（與 mock 同一台）啟動 relay 與 mock：
+```sh
+node e2e/mock-openai.mjs                 # 127.0.0.1:8080
+c2w-net --listen-ws 127.0.0.1:9999       # ws:// relay；https 頁面需 wss://
+```
+頁面的 Relay 欄填入 relay 位址。接著在 guest 輸入：
+```sh
+ip -o addr show eth0        # inet 192.168.127.3/24
+ip route                    # default via 192.168.127.1
+wget -q -O - http://192.168.127.254:8080/v1/models
+```
+`192.168.127.254` 對應到 relay 主機的 loopback，因此會看到 mock 回傳的
+`{"object":"list","data":[{"id":"mock",...}]}` JSON，證明 guest 網路通。
+
+### 8. 真正呼叫模型：`opencode run` → `MOCK_OK`
+![opencode run](./docs/screenshots/08-opencode-run.png)
+
+provider 設定寫入 `/root/.config/opencode/opencode.json`（頁面的 API key / Base URL /
+Model 欄位也會自動注入），然後：
+```sh
+opencode --print-logs --standalone run -m local/mock "hello from the browser VM"
+# MOCK_OK: hello from the local mock model
+```
+看到 `MOCK_OK` 就代表 relay → mock → opencode 的模型呼叫端到端成功。
+
+### 9. 全頁截圖
+![全頁截圖](./docs/screenshots/09-fullpage.png)
+
+完整頁面（控制列 + 終端機）。截圖由 `demo/capture-steps.mjs` 產生，
+每一步都會先驗證真的到達（檢查 serial）才存圖。
+
+---
+
 ## 1. 總覽
 
 ### 1.1 這是什麼
