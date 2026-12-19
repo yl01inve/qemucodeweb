@@ -31,7 +31,9 @@ console.log("[e2e] url =", url);
 const browser = await puppeteer.launch({
   headless: true,
   args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
-         "--no-zygote", "--enable-features=SharedArrayBuffer", "--window-size=1280,900"],
+         "--no-zygote", "--enable-features=SharedArrayBuffer", "--window-size=1280,900",
+         "--ignore-certificate-errors",
+         "--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults"],
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 1280, height: 900 });
@@ -56,7 +58,8 @@ async function waitFor(re, timeoutMs, label) {
     const ok = (typeof re === "function") ? re(s) : re.test(strip(s));
     if (ok) return true;
     const err = await page.evaluate(() => window.__error || "").catch(() => "");
-    if (err) { console.log("\n[e2e] module error:", err); return false; }
+    // Ignore transient errors from the first page load (COI service-worker reload aborts fetches).
+    if (err && Date.now() - t0 > 20000) { console.log("\n[e2e] module error:", err); return false; }
     await sleep(1500);
   }
   console.log("\n[e2e] TIMEOUT waiting for " + (label || re));
@@ -74,6 +77,8 @@ try {
   if (!(await waitFor(isPromptMatch, BOOT_MS, "shell prompt"))) throw new Error("no shell");
   console.log("\n[e2e] shell ready");
   await cmd("export HOME=/root", /#\s*$/, 60000, "home");
+  // wasm-TCG workaround: JSC's DFG->FTL tier-up can abort nondeterministically under QEMU TCG.
+  await send("export BUN_JSC_useFTLJIT=0 BUN_JSC_useDFGJIT=0\r");
   // Deterministically write the provider config from the test (do not race the page).
   const cfg = {
     "$schema": "https://opencode.ai/config.json",
@@ -92,6 +97,12 @@ try {
     + " && export OPENAI_API_KEY=sk-mock"
     + " && test -f /root/.config/opencode/opencode.json && echo CONFIG_OK\r");
   await waitFor(/CONFIG_OK/, 120000, "config write");
+  // Guest network diagnostics: makes an EHOSTUNREACH failure self-explanatory.
+  console.log("\n[e2e] relayState =", await page.evaluate(() => window.__relayState || "n/a"));
+  await send("ip -o addr show eth0; ip route; echo GW_PING; ping -c1 -W2 192.168.127.1; "
+    + "echo MOCK_GET; wget -q -O - http://192.168.127.254:8080/v1/models | head -c 200; echo DONE_NET\r");
+  await waitFor(/DONE_NET/, 180000, "net diagnostics");
+  console.log("\n[e2e] relayState after diag =", await page.evaluate(() => window.__relayState || "n/a"));
   const ver = await cmd("opencode --version", /opencode v?\d+\.\d+\.\d+/, CMD_MS, "version");
   console.log("\n[e2e] version ok =", ver);
   // Real model call through the relay + local mock.
