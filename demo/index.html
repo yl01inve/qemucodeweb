@@ -247,13 +247,13 @@
       const timer = setInterval(() => {
         const s = window.__serial;
         if (/Kernel panic/.test(s)) { setStatus("kernel panic — see console"); clearInterval(timer); return; }
-        if (isPrompt(s) && s.length > 1200) {
+        if (isPrompt(s) || /qemu-wasm guest ready/.test(s)) {
           clearInterval(timer);
           setStatus("shell ready — type “opencode --version” below.");
           injectConfig();
           return;
         }
-        if (Date.now() - t0 > 180000) { clearInterval(timer); setStatus("timed out waiting for shell"); }
+        if (Date.now() - t0 > 180000) { clearInterval(timer); setStatus("still booting… (wasm TCG is slow)"); }
       }, 1500);
     } catch (e) {
       window.__error = String(e && e.stack || e);
