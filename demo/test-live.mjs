@@ -1,6 +1,6 @@
 // Live end-to-end test for the static demo page (works against localhost or the deployed Pages site).
 //
-//   BASE_URL  e.g. http://127.0.0.1:8100   (or https://<user>.github.io/vs86oc)
+//   BASE_URL  e.g. http://127.0.0.1:8100   (or https://<user>.github.io/qemucodeweb)
 //   RELAY_URL e.g. ws://127.0.0.1:9999      (or wss://relay.example/)
 //   MOCK_BASE e.g. http://192.168.127.254:8080/v1
 //   MODEL     e.g. local/mock

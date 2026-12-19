@@ -1,4 +1,4 @@
-// Step-by-step screenshot capture for the deployed vs86oc demo.
+// Step-by-step screenshot capture for the deployed qemucodeweb demo.
 // Drives the LIVE page, waits until each step is REALLY reached (serial/status),
 // then saves a PNG + caption. Aborts (no screenshot) if a step is not verified.
 //
@@ -10,7 +10,7 @@ import puppeteer from "puppeteer";
 import fs from "node:fs";
 import path from "node:path";
 
-const BASE_URL = process.env.BASE_URL || "https://yl01inve.github.io/vs86oc/demo";
+const BASE_URL = process.env.BASE_URL || "https://yl01inve.github.io/qemucodeweb/demo";
 const RELAY_URL = process.env.RELAY_URL || "wss://127.0.0.1:8443";
 const STEP_DIR = process.env.STEP_DIR || "demo-evidence/steps";
 const sslip = "http://192.168.127.254:8080/v1";

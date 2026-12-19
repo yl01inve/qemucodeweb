@@ -1,5 +1,7 @@
-# vs86oc — 在瀏覽器裡跑 opencode 的完整教學（qemu-wasm）
+# qemucodeweb — 在瀏覽器裡跑 opencode 的完整教學（qemu-wasm）
 
+> **名稱由來：`qemucodeweb` = QEMU + opencode + web。**
+>
 > 一個 **純靜態** GitHub Pages 網站：在瀏覽器裡用 WebAssembly 開機一台
 > **x86_64 的 minimal Alpine Linux**，並且在裡面執行
 > [opencode](https://opencode.ai)。不需安裝、不需後端；CPU、磁碟、kernel
@@ -10,7 +12,7 @@
 ## 實機操作步驟（含截圖）
 
 以下步驟全部在**真實瀏覽器**中操作，截圖取自實際執行結果。線上 Demo：
-**<https://yl01inve.github.io/vs86oc/demo/>**。所有指令都在 guest 的 root shell 輸入。
+**<https://yl01inve.github.io/qemucodeweb/demo/>**。所有指令都在 guest 的 root shell 輸入。
 
 > **網路說明**：步驟 1–6（開機、進入 shell、`opencode --version`、`opencode --help`）
 > **不需要任何 relay**；步驟 7（guest 上網）與步驟 8（真正呼叫模型）需要一個
@@ -102,7 +104,7 @@ opencode --print-logs --standalone run -m local/mock "hello from the browser VM"
 
 ### 1.1 這是什麼
 
-`vs86oc` 是一頁靜態網頁，它把三件事拼在一起：
+`qemucodeweb` 是一頁靜態網頁，它把三件事拼在一起：
 
 1. **qemu-wasm**：把 QEMU 8.2 編成 WebAssembly，在瀏覽器裡模擬一整台 PC。
 2. **minimal Alpine Linux（313 MiB）**：親手打造的最小 x86_64 rootfs，只裝了
@@ -112,7 +114,7 @@ opencode --print-logs --standalone run -m local/mock "hello from the browser VM"
 
 ### 1.2 線上 Demo
 
-**<https://yl01inve.github.io/vs86oc/demo/>**
+**<https://yl01inve.github.io/qemucodeweb/demo/>**
 
 開啟後按 **Boot**，約 40–60 秒會出現 guest shell，接著可以輸入：
 
@@ -294,7 +296,7 @@ Alpine 的 boot initramfs 內複製：
 ```sh
 mkdir -p boot-initramfs
 cd boot-initramfs
-zcat ../vs86oc-repo/demo/images/boot-initramfs.cpio.gz | cpio -idm
+zcat ../qemucodeweb-repo/demo/images/boot-initramfs.cpio.gz | cpio -idm
 cp -a lib/modules/6.12.43-0-virt ../alpine/rootfs-min/lib/modules/
 cp -a lib/modules/6.12.43-0-virt/modules.dep ../alpine/rootfs-min/lib/modules/6.12.43-0-virt/ 2>/dev/null || true
 ```
@@ -398,14 +400,14 @@ Bun 的 allocator（mimalloc）也依賴 POPCNT，所以就算 kernel 過了也�
 取得後放進 `demo/engine/`：
 
 ```sh
-mkdir -p vs86oc-repo/demo/engine
-curl -Lo vs86oc-repo/demo/engine/qemu-system-x86_64.wasm \
+mkdir -p qemucodeweb-repo/demo/engine
+curl -Lo qemucodeweb-repo/demo/engine/qemu-system-x86_64.wasm \
   'https://trynix.dev/qemu/qemu-system-x86_64.wasm?v=8e0f4f173528'
-curl -Lo vs86oc-repo/demo/engine/out.js \
+curl -Lo qemucodeweb-repo/demo/engine/out.js \
   'https://trynix.dev/qemu/out.js?v=8e0f4f173528'
-curl -Lo vs86oc-repo/demo/engine/qemu-system-x86_64.worker.js \
+curl -Lo qemucodeweb-repo/demo/engine/qemu-system-x86_64.worker.js \
   'https://trynix.dev/qemu/qemu-system-x86_64.worker.js?v=8e0f4f173528'
-sha256sum vs86oc-repo/demo/engine/qemu-system-x86_64.wasm | cut -c1-12
+sha256sum qemucodeweb-repo/demo/engine/qemu-system-x86_64.wasm | cut -c1-12
 # 8e0f4f173528
 ```
 
@@ -431,7 +433,7 @@ sha256sum vs86oc-repo/demo/engine/qemu-system-x86_64.wasm | cut -c1-12
 GitHub 對單一檔案有 **100 MiB 硬上限**，而 disk image 有 313 MiB，所以必須切割：
 
 ```sh
-cd vs86oc-repo/demo/images
+cd qemucodeweb-repo/demo/images
 split -b 60M --numeric-suffixes=0 --suffix-length=2 \
   ../../../alpine/rootfs-min.img rootfs.img.part
 ls -l rootfs.img.part*
@@ -515,7 +517,7 @@ OpenAI-compatible server 綁在 relay 主機的 `127.0.0.1:8080`，guest 就用
 頁面可用 query string 設定：
 
 ```
-https://yl01inve.github.io/vs86oc/demo/?netmode=relay&relay=wss://relay.example/&autoboot=1
+https://yl01inve.github.io/qemucodeweb/demo/?netmode=relay&relay=wss://relay.example/&autoboot=1
 ```
 
 ### 3.3 瀏覽器內建 proxy（可選）— **不適用於 GitHub Pages**
@@ -551,7 +553,7 @@ Anthropic；要支援所有 provider（含 Anthropic）請用 **relay 模式**�
 Repo 結構（`demo/` 是網站本體，root 是 landing page）：
 
 ```
-vs86oc-repo/
+qemucodeweb-repo/
   index.html          ← landing page，連結 ./demo/ 與 ./README.md
   README.md           ← 本教學
   LICENSE
@@ -566,24 +568,24 @@ vs86oc-repo/
 推送並啟用 Pages：
 
 ```sh
-cd vs86oc-repo
+cd qemucodeweb-repo
 git init
 git config http.postBuffer 524288000
 git add -A
-git commit -m "vs86oc: minimal Linux + opencode in-browser VM (qemu-wasm)"
+git commit -m "qemucodeweb: minimal Linux + opencode in-browser VM (qemu-wasm)"
 git branch -M main
-git remote add origin https://$GITHUB_TOKEN@github.com/yl01inve/vs86oc.git
+git remote add origin https://$GITHUB_TOKEN@github.com/yl01inve/qemucodeweb.git
 git push -u origin main
 
 # 啟用 Pages（Deploy from a branch: main / root）
 curl -X POST -H "Authorization: Bearer $GITHUB_TOKEN" \
      -H "Accept: application/vnd.github+json" \
-     https://api.github.com/repos/yl01inve/vs86oc/pages \
+     https://api.github.com/repos/yl01inve/qemucodeweb/pages \
      -d '{"source":{"branch":"main","path":"/"}}'
 
 # 輪詢直到 status = built
 curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
-     https://api.github.com/repos/yl01inve/vs86oc/pages
+     https://api.github.com/repos/yl01inve/qemucodeweb/pages
 ```
 
 若 POST 回 `409`（已存在），改用 `PUT` 同一 body 更新 source。因為 GitHub
@@ -656,7 +658,7 @@ node e2e/mock-openai.mjs &
 # 2) WebSocket relay
 c2w-net --listen-ws 127.0.0.1:9999 &
 # 3) 若測試本地頁面：
-node vs86oc-repo/demo/server.mjs &      # http://127.0.0.1:8100
+node qemucodeweb-repo/demo/server.mjs &      # http://127.0.0.1:8100
 ```
 
 跑測試：
@@ -666,7 +668,7 @@ BASE_URL="http://127.0.0.1:8100" \
 RELAY_URL="ws://127.0.0.1:9999" \
 MOCK_BASE="http://192.168.127.254:8080/v1" \
 MODEL="local/mock" \
-node vs86oc-repo/demo/test-live.mjs
+node qemucodeweb-repo/demo/test-live.mjs
 # -> 寫出 e2e-serial.txt + e2e-screenshot.png，並印出 RESULT: PASS/FAIL
 ```
 
