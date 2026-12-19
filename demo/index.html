@@ -89,6 +89,31 @@
   const setStatus = (s) => { statusEl.textContent = s; };
   window.__status = setStatus;
 
+  // Fetch with retries: the 313 MiB disk is delivered over the network and a
+  // transient failure should not abort the boot.
+  async function fetchBytes(url, tries) {
+    let lastErr;
+    for (let i = 0; i < tries; i++) {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(url + ": " + r.status);
+        return new Uint8Array(await r.arrayBuffer());
+      } catch (e) { lastErr = e; await new Promise((res) => setTimeout(res, 400 * (i + 1))); }
+    }
+    throw lastErr;
+  }
+  async function fetchJson(url, tries) {
+    let lastErr;
+    for (let i = 0; i < tries; i++) {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(url + ": " + r.status);
+        return await r.json();
+      } catch (e) { lastErr = e; await new Promise((res) => setTimeout(res, 400 * (i + 1))); }
+    }
+    throw lastErr;
+  }
+
   // Fill UI from query params (so the page is scriptable for E2E).
   if (params.get("netmode")) $("netmode").value = params.get("netmode");
   if (params.get("relay")) $("relay").value = params.get("relay");
@@ -134,18 +159,16 @@
       const relay = $("relay").value.trim();
       setStatus("loading boot assets…");
 
-      const manifest = await (await fetch("./images/rootfs.parts.json")).json();
+      const manifest = await fetchJson("./images/rootfs.parts.json", 5);
       const rootfs = new Uint8Array(manifest.size);
       let off = 0;
       for (const p of manifest.parts) {
         setStatus("downloading disk " + (off / 1048576).toFixed(0) + " / " + (manifest.size / 1048576).toFixed(0) + " MiB …");
-        const r = await fetch("./images/" + p.name);
-        if (!r.ok) throw new Error("fetch " + p.name + ": " + r.status);
-        const buf = new Uint8Array(await r.arrayBuffer());
+        const buf = await fetchBytes("./images/" + p.name, 5);
         rootfs.set(buf, off); off += buf.length;
       }
       setStatus("downloading initramfs…");
-      const initrd = new Uint8Array(await (await fetch("./images/boot-initramfs.cpio.gz")).arrayBuffer());
+      const initrd = await fetchBytes("./images/boot-initramfs.cpio.gz", 5);
 
       Module.arguments = [
         "-nographic", "-M", "pc", "-m", "1024M",
