@@ -1,0 +1,8 @@
+{ "size": 328204288, "parts": [
+  {"name":"rootfs.img.part00","size":62914560},
+  {"name":"rootfs.img.part01","size":62914560},
+  {"name":"rootfs.img.part02","size":62914560},
+  {"name":"rootfs.img.part03","size":62914560},
+  {"name":"rootfs.img.part04","size":62914560},
+  {"name":"rootfs.img.part05","size":13631488}
+]}

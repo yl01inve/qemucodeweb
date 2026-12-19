@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vs86oc — opencode in a browser VM</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+         background: #0d1117; color: #e6edf3;
+         font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 760px; padding: 40px 24px; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  p { color: #adbac7; }
+  a.btn { display: inline-block; margin-top: 18px; padding: 12px 20px; border-radius: 8px;
+          background: #238636; color: #fff; text-decoration: none; font-weight: 600; }
+  a.btn:hover { background: #2ea043; }
+  code { background: #161b22; padding: 2px 6px; border-radius: 5px; color: #d2a8ff; }
+  .muted { color: #768390; font-size: 14px; }
+  ul { color: #adbac7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>vs86oc</h1>
+  <p>
+    A <strong>static GitHub Pages site</strong> that boots a minimal x86_64
+    <strong>Alpine Linux</strong> in the browser with
+    <strong>qemu-wasm</strong> and runs <strong>opencode</strong> inside it.
+    No install; the CPU, disk and kernel all run as WebAssembly.
+  </p>
+  <ul>
+    <li>x86_64 guest, <code>-cpu max</code> (SSE4.2 + POPCNT) &mdash; required by opencode's Bun runtime.</li>
+    <li>313&nbsp;MiB disk delivered in 6 chunks, assembled in&nbsp;memory.</li>
+    <li>Networking via a <code>c2w-net</code> WebSocket relay (full TCP/TLS).</li>
+  </ul>
+  <a class="btn" href="./demo/">Launch the demo →</a>
+  <p class="muted" style="margin-top:26px">
+    Source, build instructions and a Traditional-Chinese tutorial are in
+    <a href="./README.md" style="color:#58a6ff">README.md</a>.
+  </p>
+</main>
+</body>
+</html>

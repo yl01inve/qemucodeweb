@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>opencode in a browser VM (qemu-wasm)</title>
+<link rel="stylesheet" href="./vendor/xterm.css">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0d1117; color: #e6edf3;
+               font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 10px 14px; background: #161b22; border-bottom: 1px solid #30363d; }
+  header h1 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  header h1 small { color: #8b949e; font-weight: 400; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  label { color: #8b949e; display: inline-flex; align-items: center; gap: 6px; }
+  input, select, button { background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
+                           border-radius: 6px; padding: 5px 8px; font: inherit; }
+  input[type=text], input:not([type]) { min-width: 230px; }
+  button { cursor: pointer; background: #21262d; }
+  button:hover { background: #30363d; }
+  button.primary { background: #238636; border-color: #2ea043; }
+  button.primary:hover { background: #2ea043; }
+  main { flex: 1 1 auto; min-height: 0; padding: 8px; }
+  #terminal { height: 100%; }
+  footer { padding: 6px 14px; background: #161b22; border-top: 1px solid #30363d; color: #8b949e; }
+  #status { color: #e6edf3; }
+  a { color: #58a6ff; }
+  .hint { color: #8b949e; font-size: 12px; }
+  code { color: #d2a8ff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>opencode in a browser VM <small>— qemu-wasm · x86_64 · SSE4.2 · no install</small></h1>
+  <div class="row">
+    <label>Network
+      <select id="netmode">
+        <option value="relay">WebSocket relay (full TCP/TLS)</option>
+        <option value="browser">in-browser proxy (no relay)</option>
+        <option value="off">off</option>
+      </select>
+    </label>
+    <label>Relay <input id="relay" value="ws://127.0.0.1:9999" size="26" spellcheck="false"></label>
+    <button id="boot" class="primary">Boot</button>
+    <button id="reboot">Reboot</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <label>API key <input id="apikey" type="password" placeholder="sk-… (kept in this page only)" size="24"></label>
+    <label>Base URL <input id="baseurl" placeholder="http://192.168.127.254:8080/v1" size="30" spellcheck="false"></label>
+    <label>Model <input id="model" placeholder="local/mock" size="14" spellcheck="false"></label>
+  </div>
+  <div class="hint" style="margin-top:6px">
+    Relay self-host: <code>c2w-net --listen-ws :9999</code> for <code>ws://</code>;
+    for an <code>https://</code> page use TLS: <code>c2w-net --listen-ws :443 --enable-tls --ws-cert cert.pem --ws-key key.pem</code> → <code>wss://host/</code>.
+    In-browser proxy reaches CORS-enabled APIs (OpenAI, models.dev); Anthropic is not browser-fetchable.
+  </div>
+</header>
+<main><div id="terminal"></div></main>
+<footer><span id="status">idle</span></footer>
+
+<!-- Global Module must exist before the emscripten file-packager scripts run. -->
+<script>
+  window.Module = {};
+  window.Module.locateFile = function (path) {
+    if (path.indexOf("load-") === 0) return "./images/" + path;
+    return "./engine/" + path;
+  };
+  window.Module.mainScriptUrlOrBlob = new URL("./engine/out.js", location.href).href;
+  window.__serial = "";
+  window.__error = "";
+  window.__ready = false;
+</script>
+<script src="./coi-serviceworker.js"></script>
+<script src="./images/load-rom.js"></script>
+<script src="./images/load-kernel.js"></script>
+<script src="./vendor/xterm.js"></script>
+<script src="./vendor/xterm-pty.js"></script>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const statusEl = $("status");
+  const setStatus = (s) => { statusEl.textContent = s; };
+  window.__status = setStatus;
+
+  // Fill UI from query params (so the page is scriptable for E2E).
+  if (params.get("netmode")) $("netmode").value = params.get("netmode");
+  if (params.get("relay")) $("relay").value = params.get("relay");
+  if (params.get("apikey")) $("apikey").value = params.get("apikey");
+  if (params.get("baseurl")) $("baseurl").value = params.get("baseurl");
+  if (params.get("model")) $("model").value = params.get("model");
+
+  const term = new Terminal({ convertEol: true, fontFamily: "monospace", fontSize: 13, scrollback: 8000 });
+  term.open($("terminal"));
+  const { master, slave } = openpty();
+  term.loadAddon(master);
+  Module.pty = slave;
+  const dec = new TextDecoder();
+  master.onWrite(([d]) => {
+    try { window.__serial += dec.decode(d, { stream: true }); } catch (e) { /* ignore */ }
+  });
+  window.__send = (s) => { term.paste(s); term.focus(); };
+
+  const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07]*\x07/g, "").replace(/\r/g, "");
+  const lastLine = (s) => { const a = strip(s).split("\n"); return a[a.length - 1] || ""; };
+  const isPrompt = (s) => { const l = lastLine(s); return l.length > 0 && l.length <= 80 && /[#$]\s*$/.test(l) && !/^\s*\[/.test(l); };
+
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = src; s.onload = res; s.onerror = () => rej(new Error("failed to load " + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  function putFile(FS, path, data) {
+    try { FS.createDataFile("/", path.replace(/^\//, ""), data, true, true, true); }
+    catch (e) { FS.writeFile(path, data); }
+  }
+
+  let booting = false;
+  async function boot() {
+    if (booting || window.__ready) return;
+    booting = true;
+    $("boot").disabled = true;
+    try {
+      const netmode = $("netmode").value;
+      const relay = $("relay").value.trim();
+      setStatus("loading boot assets…");
+
+      const manifest = await (await fetch("./images/rootfs.parts.json")).json();
+      const rootfs = new Uint8Array(manifest.size);
+      let off = 0;
+      for (const p of manifest.parts) {
+        setStatus("downloading disk " + (off / 1048576).toFixed(0) + " / " + (manifest.size / 1048576).toFixed(0) + " MiB …");
+        const r = await fetch("./images/" + p.name);
+        if (!r.ok) throw new Error("fetch " + p.name + ": " + r.status);
+        const buf = new Uint8Array(await r.arrayBuffer());
+        rootfs.set(buf, off); off += buf.length;
+      }
+      setStatus("downloading initramfs…");
+      const initrd = new Uint8Array(await (await fetch("./images/boot-initramfs.cpio.gz")).arrayBuffer());
+
+      Module.arguments = [
+        "-nographic", "-M", "pc", "-m", "1024M",
+        "-L", "/pack-rom/",
+        "-kernel", "/pack-kernel/vmlinuz-virt",
+        "-initrd", "/boot-initramfs.cpio.gz",
+        "-drive", "file=/rootfs.img,format=raw,if=virtio",
+        "-append", "console=ttyS0 root=/dev/vda",
+        "-cpu", "max",
+      ];
+
+      if (netmode === "relay") {
+        Module.websocket = { url: relay };
+        Module.arguments.push("-netdev", "socket,id=vmnic,connect=localhost:9999",
+                              "-device", "virtio-net-pci,netdev=vmnic,mac=02:00:00:00:00:01");
+      } else if (netmode === "browser") {
+        Module.websocket = { url: "http://localhost:9999/" };
+        Module.arguments.push("-netdev", "socket,id=vmnic,connect=localhost:9999",
+                              "-device", "virtio-net-pci,netdev=vmnic,mac=02:00:00:00:00:01");
+        setStatus("starting in-browser network proxy…");
+        await loadScript("./net/stack.js");
+        await new Promise((res, rej) => {
+          const t = setTimeout(() => rej(new Error("Stack.Start timeout")), 120000);
+          Stack.Start("http://localhost:9999/",
+            new URL("./net/stack-worker.js", location.href).href,
+            new URL("./net/c2w-net-proxy.wasm.gzip", location.href).href,
+            (cert) => {
+            clearTimeout(t);
+            window.__proxyCert = cert;
+            Module.preRun = Module.preRun || [];
+            Module.preRun.push((mod) => {
+              const FS = mod.FS || Module.FS;
+              try { FS.mkdir("/.wasmenv"); } catch (e) {}
+              try { FS.writeFile("/.wasmenv/proxy.crt", cert); } catch (e) {}
+            });
+            res();
+          });
+        });
+      } else {
+        Module.arguments.push("-nic", "none");
+      }
+
+      Module.preRun = Module.preRun || [];
+      Module.preRun.push((mod) => {
+        const FS = mod.FS || Module.FS;
+        FS.writeFile("/boot-initramfs.cpio.gz", initrd);
+        putFile(FS, "/rootfs.img", rootfs);
+      });
+
+      setStatus("starting QEMU…");
+      const initEmscriptenModule = (await import("./engine/out.js")).default;
+      await initEmscriptenModule(Module);
+      const oldPoll = Module["TTY"].stream_ops.poll;
+      const pty = Module["pty"];
+      Module["TTY"].stream_ops.poll = function (stream, timeout) {
+        if (!pty.readable) return (pty.readable ? 1 : 0) | (pty.writable ? 4 : 0);
+        return oldPoll.call(stream, timeout);
+      };
+      window.__ready = true;
+      setStatus("booting Linux… (first boot ~1 min under wasm TCG)");
+
+      // Wait for the shell, then inject config if the user provided any.
+      const t0 = Date.now();
+      const timer = setInterval(() => {
+        const s = window.__serial;
+        if (/Kernel panic/.test(s)) { setStatus("kernel panic — see console"); clearInterval(timer); return; }
+        if (isPrompt(s) && s.length > 1200) {
+          clearInterval(timer);
+          setStatus("shell ready — type “opencode --version” below.");
+          injectConfig();
+          return;
+        }
+        if (Date.now() - t0 > 180000) { clearInterval(timer); setStatus("timed out waiting for shell"); }
+      }, 1500);
+    } catch (e) {
+      window.__error = String(e && e.stack || e);
+      setStatus("ERROR: " + e.message);
+      console.error(e);
+    }
+  }
+
+  function injectConfig() {
+    const key = $("apikey").value.trim();
+    const baseurl = $("baseurl").value.trim();
+    const model = $("model").value.trim();
+    if (window.__proxyCert) {
+      const cb64 = btoa(window.__proxyCert);
+      window.__send("echo " + cb64 + " | base64 -d > /etc/ssl/certs/proxy.crt\r");
+      window.__send("export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/proxy.crt SSL_CERT_FILE=/etc/ssl/certs/proxy.crt\r");
+    }
+    if (baseurl) {
+      const cfg = {
+        "$schema": "https://opencode.ai/config.json",
+        "provider": {
+          "local": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Local (mock)",
+            "options": { "baseURL": baseurl, "apiKey": key || "sk-mock" },
+            "models": { "mock": { "name": "mock" } }
+          }
+        }
+      };
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(cfg, null, 2))));
+      window.__send("mkdir -p /root/.config/opencode && echo " + b64 + " | base64 -d > /root/.config/opencode/opencode.json\r");
+    }
+    if (key) window.__send("export OPENAI_API_KEY='" + key.replace(/'/g, "") + "'\r");
+    if (model) window.__send("export OPENCODE_MODEL='" + model.replace(/'/g, "") + "'\r");
+  }
+
+  $("boot").addEventListener("click", boot);
+  $("reboot").addEventListener("click", () => {
+    const q = new URLSearchParams();
+    q.set("netmode", $("netmode").value);
+    if ($("relay").value) q.set("relay", $("relay").value);
+    q.set("autoboot", "1");
+    location.search = "?" + q.toString();
+  });
+
+  if (params.get("autoboot") !== "0") boot();
+})();
+</script>
+</body>
+</html>
